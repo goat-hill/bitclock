@@ -21,3 +21,6 @@ void wifi_task_run(void *pvParameters);
 
 bool bitclock_wifi_is_started();
 bool bitclock_wifi_has_ip();
+
+uint8_t bitclock_wifi_reason(void);
+uint8_t bitclock_wifi_stage(void);

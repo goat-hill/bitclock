@@ -1,3 +1,5 @@
+#include <stdbool.h>
+#include "atlas_fresh.h"
 #include "sht4x.h"
 
 #include "driver/i2c_master.h"
@@ -113,7 +115,7 @@ esp_err_t sht4x_read_serial() {
 esp_err_t sht4x_measure_high_precision() {
   static uint16_t t_ticks, rh_ticks;
   static float rh_pRH;
-  static esp_err_t ret;
+  esp_err_t ret=ESP_ERR_TIMEOUT;
 
   if (xSemaphoreTake(i2c_semaphore, pdMS_TO_TICKS(1000))) {
     ret = i2c_master_transmit(device_handle,
@@ -123,6 +125,7 @@ esp_err_t sht4x_measure_high_precision() {
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to transmit to sht4x: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
 
     vTaskDelay(MEASURE_HIGH_PRECISION_DELAY);
@@ -134,11 +137,12 @@ esp_err_t sht4x_measure_high_precision() {
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to read from sht4x: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
 
     xSemaphoreGive(i2c_semaphore);
   } else {
-    ESP_LOGE(TAG, "Failed to grab i2c lock.");
+    ESP_LOGE(TAG, "Failed to grab i2c lock.");return ESP_ERR_TIMEOUT;
   }
 
   if (sensirion_crc(sht4xResponse) == sht4xResponse[2]) {
@@ -163,7 +167,7 @@ esp_err_t sht4x_measure_high_precision() {
     degCEnclosureOffset = degC * 0.022 - 4.08;
     degC = degC + degCEnclosureOffset;
 
-    tempAvailable = true;
+    tempAvailable = true; atlas_record(1);
   } else {
     ret = ESP_ERR_INVALID_CRC;
     ESP_LOGE(TAG, "Invalid CRC for temp");
@@ -197,7 +201,7 @@ esp_err_t sht4x_measure_high_precision() {
       rh_pRH = 0;
     }
 
-    relativeHumidity = rh_pRH;
+    relativeHumidity = rh_pRH; atlas_record(2);
   } else {
     ret = ESP_ERR_INVALID_CRC;
     ESP_LOGE(TAG, "Invalid CRC for humidity");

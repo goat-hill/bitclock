@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang=en><meta name=referrer content=no-referrer><meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><meta charset=utf-8><meta name=viewport content="width=device-width, initial-scale=1"><title>Bit Studio</title>
+<style>/*CSS*/</style>
+<header><div class=wrap>
+<div class=brand><svg width=36 height=32 viewBox="0 0 36 32" fill="none" stroke="currentColor" stroke-width="3.7"><path d="M3 12v8m6-13v18M15 2v28m6-23v18m6-15v12m6-10v8"/></svg>Bit Studio</div>
+<nav id=nav><button data-tab=faces>Faces</button><button data-tab=custom>Designer</button><button data-tab=lists>Playlists</button><button data-tab=media>Media</button><button data-tab=live>Play &amp; Live</button><button data-tab=air>Room</button><button data-tab=setup>Connection</button></nav>
+<button id=connect><svg width=17 height=18 viewBox="0 0 16 20" fill=none stroke=currentColor stroke-width=1.6><path d="M2 5l11 10-5 4V1l5 4L2 15"/></svg><span id=connectText>Connect panel</span></button>
+</div></header>
+<main class=wrap>
+<div class=bar><span class=signal><i id=dot></i><span id=version>Preview</span></span><span role=status id=state>Hosted edition · Connect a nearby clock in Chrome.</span><button class=plain data-jump=setup id=networkShortcut>Wi-Fi setup ↗</button></div>
+<div id=limited hidden><strong>Connected with basic controls.</strong> Faces, sensors and Wi-Fi setup are available. <button data-jump=setup>Restore advanced controls →</button></div>
+<div id=warn hidden></div>
+<div class=weatherline><button id=changePlace>Location &amp; time</button><span id=outdoor>Checking local weather…</span><a target=_blank rel=noopener href="https://open-meteo.com/">Weather by Open-Meteo ↗</a></div>
+<div id=faces>
+<div class=hero>
+<div id=casePanel>
+<div id=stage><img id=shell alt="BitClock enclosure"><img id=glass alt=""></div>
+<div id=caseTools><button id=prevCase aria-label="Previous case">‹</button><select id=caseName aria-label="Enclosure"><option>Terminal Crab</option><option>Hatchling</option><option>Orbital</option><option>Periscope</option><option>Queue</option></select><button id=nextCase aria-label="Next case">›</button></div>
+</div>
+<div class=inspector>
+<div class=between><div><small id=kind></small><h1 id=title>Lunar</h1></div>
+<div class=together><button class=arrow id=prev aria-label="Previous face">‹</button><button class=arrow id=next aria-label="Next face">›</button></div></div>
+<div class=paper><img id=zoom alt="Selected screen preview"></div>
+<div class="between caption"><span>264 × 176 &nbsp; / &nbsp; 1 BIT</span><button class=plain id=play>Ⅱ Pause</button></div>
+<p id=delivery></p><div class=dispatch><button id=apply class=primary>Send to clock</button><span id=applied></span></div>
+<div class=faceActions><button id=keep>☆ Save to favorites</button><button id=addToList>＋ Playlist</button></div><button id=endScene hidden>Stop casting</button><select hidden id=face aria-label="Selected face"></select>
+</div>
+</div>
+<div class="between collection"><h2>Face collection <span id=count></span></h2><input id=search type=search aria-label="Search faces" placeholder="Search faces"><div id=filters class=together></div><button hidden id=motionExtras data-jump=labs>Advanced motion controls</button></div>
+<div id=grid></div>
+<div class=foot>Clock previews use sample times. Outdoor values use your selected location. Illustrative animations are marked as studies.</div>
+</div>
+<div id=lists hidden>
+<div class="between collection"><h1>Playlists</h1><input id=listName maxlength=32 placeholder="Playlist name" aria-label="Playlist name"><button id=newList class=primary>＋ New playlist</button></div>
+<div class=playlistLayout><section><div class=row><select id=listSelect aria-label=Playlist></select><button id=renameList>Rename</button><button id=deleteList>Delete</button></div>
+<p id=listInfo></p><div id=queueRows></div>
+<div class=row><select id=listPick aria-label="Add a face"></select><button id=listAdd>＋ Add face</button></div><p>Choose 3 seconds to 60 minutes per face. Changes save in this browser. Press Play to update the clock.</p></section>
+<section><small>PLAYBACK</small><h2>Loop on your clock</h2><p id=listPath></p><div class=row><button class=primary id=startList>Play on clock</button><button id=stopList>Stop</button></div><p id=queueStatus role=status></p></section></div></div>
+<div hidden id=custom>
+<div class="between collection"><h1>Face designer</h1><div class=row><select id=library aria-label="Saved designs"><option value="">Saved designs</option></select><input id=faceName maxlength=48 placeholder="Face name" aria-label="Face name"><button id=saveDesign>Save as…</button><button id=removeDesign>Delete</button></div></div>
+<div class=workspace><section class=artboard><div class=between><small>264 × 176 / MONO</small><button id=reverse>Invert</button></div>
+<div id=art><canvas tabindex=0 aria-label="Move selected element with arrow keys" id=design width=264 height=176></canvas><i id=outline><b data-grip="nw"></b><b data-grip="ne"></b><b data-grip="sw"></b><b data-grip="se"></b></i></div><div class=row><button id=undo>↶ Undo</button><button id=redo>↷ Redo</button><button id=duplicate>Duplicate</button><button id=front>Bring forward</button></div>
+<p>Drag to move. Pull any orange corner to resize.</p>
+<div class=row><button class=primary id=editorSend>Stream to clock</button><button id=editorStop hidden>Stop streaming</button><button id=exportDesign>Save PNG</button></div><p id=designerInfo>Keep Bit Studio open for live updates.</p></section>
+<section><small>LAYOUT</small><div class=row><select id=starter><option>Editorial</option><option>Room monitor</option><option>Night shift</option><option>Motion dial</option><option>Calendar</option><option>Weather report</option></select><button id=loadDesign>Reset layout</button></div>
+<h2>Elements</h2>
+<div class=row><select id=labPick aria-label="Motion library"></select><button id=labAdd>＋ Motion</button><button id=drawAdd>＋ Draw loop</button></div>
+<div id=flip hidden><div class=between><small>BITLABS / 24 × 16</small><span id=frameCount></span></div>
+<canvas width=240 height=160 id=pixels aria-label="Draw or erase pixels"></canvas>
+<div class=row><button id=prior>←</button><button id=following>→</button><button id=copyFrame>Copy frame</button><button id=blankFrame>Blank</button><button id=removeFrame>Delete frame</button></div></div>
+<label id=pace hidden>Animation speed<select id=interval><option value=200>5 frames / sec</option><option value=500>2 frames / sec</option><option value=900>Studio default</option><option value=1000>1 frame / sec</option><option value=2000>1 frame / 2 sec</option></select></label><div id=layers></div><div class=row><select id=addType aria-label="New element"></select><button id=addLayer>＋ Add</button><button id=dropLayer>Remove</button></div>
+<label id=motionChoice hidden>Animation<select id=motionKey></select></label><label id=words>Text<input id=copyText maxlength=50></label>
+<label>Typeface<select id=family></select></label><div class=row><label>Size<input id=fontSize type=number min=8 max=160></label><label>X<input type=number id=posX min=0 max=263></label><label>Y<input type=number id=posY min=0 max=175></label></div>
+<div class=row><button id=weight>Bold</button><button id=leftLayer>Left</button><button id=centerLayer>Center</button><button id=rightLayer>Right</button><select aria-label="Temperature units" id=degree><option>°C</option><option>°F</option></select></div>
+<details id=rules><summary>Warning for this face</summary>
+<p>Show a saved design when a fresh reading crosses your limit. Save this face to keep the pairing.</p>
+<label>Sensor<select id=trigger><option value="">Off</option><option value=0>CO₂ · ppm</option><option value=1>Room · °C</option><option value=2>Humidity · %</option><option value=3>VOC index</option><option value=4>NOx index</option></select></label>
+<div class=row><select aria-label=Condition id=compare><option value=high>At least</option><option value=low>At most</option></select><input aria-label=Threshold id=limit type=number step=any value=1000></div>
+<label>Show<select id=warning></select></label><button id=testSign>Preview warning</button><canvas hidden id=signPreview width=264 height=176 style="max-width:100%"></canvas>
+<p>Streamed faces only. Hardware alerts remain active.</p></details></section></div></div>
+<div hidden id=labs><div class=between><button data-jump=faces>Back to faces</button><h1>Interactive Laboratories</h1><button id=labStop>Stop casting</button></div><p>Choose a study and tap its canvas to stream it to the panel. These are simulations. Keep this tab open.</p><iframe title="Interactive Laboratories" id=labFrame style="width:100%;height:78vh;border:0;border-radius:16px"></iframe></div>
+<div hidden id=media>
+<h1>Media</h1>
+<div class=two><section class=dark><canvas id=screen width=264 height=176></canvas><p id=message>Local preview · 264 × 176 · 1 bit</p><video id=film muted loop playsinline hidden></video></section>
+<section><small>01 / Source</small><h2>Photos &amp; video</h2>
+<input type=checkbox hidden id=prefer><p>Media travels directly to your clock over Bluetooth. Keep this page open.</p><button id=mirror>Mirror screen or window</button><p>Pick a display, window or browser tab. Press Stop sharing in the browser to finish.</p><label class=drop>＋ &nbsp; Choose a photo or video<input hidden type=file id=file accept="image/*,video/*"></label>
+<div class=row><select id=fit aria-label="Fit"><option>Fill</option><option>Fit</option></select><select id=dither aria-label="Dithering"><option>Diffusion</option><option>Ordered</option><option>Threshold</option></select><button id=pause disabled>Pause</button></div>
+<label class=row>Brightness<input type=range min=-90 max=90 value=0 id=light></label>
+<div class=row><button id=send class=primary disabled>Send frame</button><button id=stream disabled>Start stream</button></div>
+<p>Video sends the latest frame as the screen catches up. Keep the tab open. Use a window or tab for the clearest image.</p>
+<button data-jump=setup>Connection settings ↗</button></section></div></div>
+<div hidden id=air>
+<div class="between collection"><h1>Room</h1><span id=source>Connect to read all five sensors</span></div>
+<div id=room></div>
+<div class=two><section><small>Display preferences</small><h2>Air alerts</h2>
+<div class=row><label>CO₂ ppm<br><input id=co type=number min=400 max=5000 value=1500></label><label>VOC index<br><input id=voc type=number min=10 max=500 value=200></label><label>NOx index<br><input id=nx type=number min=10 max=500 value=100 disabled></label><button class=primary id=limits disabled>Apply</button></div>
+<p>Three high samples interrupt the current face. Three at or below 90% of the trigger clear the warning. Changes last until restart. These are display preferences, not safety limits.</p></section>
+<section><small>Live history</small><h2>On the e-ink panel</h2>
+<div class=row id=history></div><p>Show a rolling five-minute graph. Your clock records one sample every five seconds.</p></section></div>
+</div>
+<div hidden id=setup><h1>Connection</h1><section id=updateHelp><h2>Update your clock</h2><p id=buildInfo>Connect to check the installed version. BitClock build · 1.2.5</p><p>For a face, tap Send to clock. For firmware, connect USB to your Mac, follow the BitClock rev2 build and flash instructions. Wait for the restart, then reconnect here. Firmware updates require USB.</p><p id=mobileHelp>For phone control, use Chrome on Android with Bluetooth. On iPhone, choose Phone Share on the clock and open the displayed address on the same trusted Wi-Fi for photos and games.</p></section><div class=two>
+<div><section><small>01 / Network</small><h2>Wi-Fi</h2><p id=wifi>Connect the panel via Bluetooth to check the network.</p>
+<button hidden id=share class=primary>Share this Mac’s Wi-Fi</button><p id=shareHint>Scan a Wi-Fi QR image or enter network details.</p>
+<label class=drop>Import Wi-Fi QR image<input type=file id=qr hidden accept="image/*"></label>
+<p id=qrInfo>Use a screenshot from a phone or computer. Decoded locally. Review the network name before sending.</p>
+<details id=manual><summary>Network details</summary><form id=net><label>Network name<input id=ssid required autocomplete=username placeholder="2.4 GHz Wi-Fi"></label><label>Password<input id=pass type=password autocomplete=current-password placeholder="Saved password"></label><button class=primary id=join disabled>Send to panel</button></form></details>
+</section>
+<section><small>02 / Hosted edition</small><h2>Browser to panel</h2><p>The gallery, labs, games and sensor controls work with no desktop server. Keep the panel within Bluetooth range. The desktop launcher is needed for LAN mirroring, Keychain access, print and computer telemetry.</p><span hidden><button id=lan></button><button id=unlink></button><span id=lanState></span></span></section></div>
+<div><section><small>03 / Location &amp; time</small><h2 id=placeTitle></h2>
+<div id=clock></div><p id=zoneName></p>
+<button id=detectLocation>Use my location</button>
+<form id=placeSearch class=row><input type=search id=cityQuery aria-label="City or postal code" placeholder="City or postal code" minlength=2 required><button>Search</button></form>
+<div id=places></div><p id=locationNote role=status></p>
+<label>Time zone<select id=timeZone><option value="">Automatic · browser or selected city</option></select></label>
+<p>Studio remembers manual choices in this browser. The clock stores the last synced location. Open-Meteo receives city searches and weather coordinates rounded to 0.01°. Your browser controls location access.</p>
+<div id=wx></div><p id=sync></p><button id=zone disabled>Sync to clock</button></section>
+<section><small>04 / Bluetooth</small><h2>Panel controls</h2><p id=active>Waiting for panel</p><p id=note></p>
+<div class=row><button id=retry disabled>Check controls again</button><button id=test disabled>Test FPS</button></div>
+<p id=timing role=status></p><details><summary>Missing advanced controls?</summary><p>Leave only one clock tab connected. Retry discovery. If Chrome still sees an older list, disconnect, forget BitClock in macOS Bluetooth settings and remove the site’s saved device in Chrome. Restart the clock and pair again using its code. No reinstall is needed to try this.</p></details></section></div>
+</div></div>
+<div hidden id=live><h1>Play &amp; Live</h1><div class=two>
+<section class=dark><iframe title="Games" id=games style="width:100%;height:820px;border:0;border-radius:12px"></iframe></section>
+<div><section><small>01 / Direct Wi-Fi</small><h2>Phone Share</h2><p>On version 1.2.0 or later press SW2 once from Clock or choose below. Open the address shown on the panel using your phone on the same trusted Wi-Fi. Enter the code and tap Send. Two players share a phone. Switch faces to close access.</p><button id=phoneMode>Open Phone Share</button></section>
+<section><small>02 / Bluetooth</small><h2>Live feeds</h2><select id=feed><option>Game board</option></select>
+<canvas id=utility width=264 height=176 style="width:100%;margin:16px 0;image-rendering:pixelated"></canvas>
+<button class=primary id=broadcast>Show on panel</button><p id=feedStatus>Keep Studio open during playback.</p>
+<details><summary>Other feeds</summary><p>Desktop activity, printer status and coding updates need the local launcher.</p></details></section></div></div></div></main>
+<script>/*QR*/</script>
+<script>/*ASSETS*/
+/*LABS*/
+/*LOCATION*/
+/*CONTROL*/
+/*MOTION*/
+/*UI*/
+/*DYNAMIC*/
+/*EDITOR*/
+/*QUEUES*/</script>
+</html>

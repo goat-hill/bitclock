@@ -1,4 +1,5 @@
 #include "wifi.h"
+#include <stdatomic.h>
 
 #include "esp_http_client.h"
 #include "esp_log.h"
@@ -24,7 +25,10 @@ QueueHandle_t wifiCredentialsQueueHandle;
 static StaticQueue_t wifiCredentialsQueue;
 uint8_t wifiCredentialsQueueStorageArea[1 * sizeof(WiFiCredentials_t)];
 static bool wifi_started = false;
-static bool wifi_has_ip_val = false;
+static _Atomic bool wifi_has_ip_val = false;
+static _Atomic uint8_t last_reason,station_stage;
+uint8_t bitclock_wifi_reason(void){return last_reason;}
+uint8_t bitclock_wifi_stage(void){return station_stage;}
 
 static void event_handler(void *arg, esp_event_base_t event_base,
                           int32_t event_id, void *event_data) {
@@ -33,21 +37,28 @@ static void event_handler(void *arg, esp_event_base_t event_base,
   // in order to avoid race conditions with other tasks.
   if (event_base == WIFI_EVENT) {
     switch (event_id) {
+    case WIFI_EVENT_STA_CONNECTED:
+      last_reason=0;station_stage=2;
+      break;
     case WIFI_EVENT_STA_START:
+      last_reason=0;station_stage=1;
       xEventGroupSetBits(wifi_event_group_handle, WIFI_READY_TO_CONNECT_EVENT);
       break;
     case WIFI_EVENT_STA_DISCONNECTED:
+      last_reason=event_data?((wifi_event_sta_disconnected_t*)event_data)->reason:0;
+      station_stage=1;
+      wifi_has_ip_val=false;ble_notify_wifi_status_update();
       ESP_LOGI(TAG, "Disconnected. Connecting to the AP again...");
       xEventGroupSetBits(wifi_event_group_handle, WIFI_READY_TO_CONNECT_EVENT);
       break;
     default:
       break;
     }
-  } else if (event_base == IP_EVENT && event_id == IP_EVENT_STA_GOT_IP) {
+  } else if (event_base == IP_EVENT) {
     switch (event_id) {
     case IP_EVENT_STA_GOT_IP:
       ip_event_got_ip_t *event = (ip_event_got_ip_t *)event_data;
-      wifi_has_ip_val = true;
+      wifi_has_ip_val = true;last_reason=0;station_stage=3;
       ESP_LOGI(TAG, "Connected with IP Address:" IPSTR,
                IP2STR(&event->ip_info.ip));
       xEventGroupSetBits(weather_event_group_handle,
@@ -55,6 +66,7 @@ static void event_handler(void *arg, esp_event_base_t event_base,
       ble_notify_wifi_status_update();
       break;
     case IP_EVENT_STA_LOST_IP:
+      if(station_stage==3)station_stage=2;
       wifi_has_ip_val = false;
       ble_notify_wifi_status_update();
       break;
@@ -76,6 +88,8 @@ static void wifi_init() {
                                              &event_handler, NULL));
   ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                              &event_handler, NULL));
+
+  ESP_ERROR_CHECK(esp_event_handler_register(IP_EVENT, IP_EVENT_STA_LOST_IP, &event_handler, NULL));
 
   // Initialize wifi
   esp_netif_create_default_wifi_sta();
@@ -133,8 +147,7 @@ void wifi_task_run(void *pvParameters) {
               sizeof(new_cfg.sta.ssid));
       strncpy((char *)new_cfg.sta.password, wifiCreds.password,
               sizeof(new_cfg.sta.password));
-      ESP_LOGI(TAG, "New wifi creds %s:%s", new_cfg.sta.ssid,
-               new_cfg.sta.password);
+
       ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &new_cfg));
     }
 

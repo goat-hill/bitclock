@@ -21,6 +21,10 @@ void lv_helper_set_view_mode(view_mode_t view_mode) {
     }
 
     switch (view_mode) {
+    case VIEW_MODE_STYLE:
+    case VIEW_MODE_RADAR:
+    case VIEW_MODE_CRAB:
+    case VIEW_MODE_FRAME:
     case VIEW_MODE_NONE:
       break;
     case VIEW_MODE_PASSKEY:
@@ -49,6 +53,10 @@ void lv_helper_set_view_mode(view_mode_t view_mode) {
 
 void lv_helper_update() {
   switch (active_view_mode) {
+  case VIEW_MODE_STYLE:
+  case VIEW_MODE_RADAR:
+  case VIEW_MODE_CRAB:
+  case VIEW_MODE_FRAME:
   case VIEW_MODE_NONE:
     break;
   case VIEW_MODE_PASSKEY:

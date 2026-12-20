@@ -2,6 +2,7 @@
 
 #include <nvs.h>
 #include <string.h>
+#include <stdio.h>
 
 static const char *NVS_NAMESPACE =
     "canary"; // original project codename was canary
@@ -119,6 +120,7 @@ esp_err_t bitclock_nvs_set_tz(const char *tz, size_t size) {
   }
 
   err = nvs_set_blob(handle, NVS_ID_TIMEZONE, tz, size);
+  if(err==ESP_OK)err=nvs_commit(handle);
   if (err != ESP_OK) {
     return err;
   }
@@ -132,7 +134,7 @@ esp_err_t bitclock_nvs_set_tz(const char *tz, size_t size) {
 
 const char *bitclock_nvs_get_weather_path() { return weather_path_str; }
 
-esp_err_t bitclock_nvs_set_weather_path(const char *weather_path, size_t size) {
+esp_err_t bitclock_nvs_set_weather_path(char *weather_path, size_t size) {
   nvs_handle_t handle;
   esp_err_t err;
 
@@ -141,11 +143,19 @@ esp_err_t bitclock_nvs_set_weather_path(const char *weather_path, size_t size) {
     return err;
   }
 
-  err = nvs_set_blob(handle, NVS_ID_WEATHER_PATH, weather_path, size);
+  const char *city = memchr(weather_path,'|',size);
+  if(city){
+    size = city-weather_path+1;
+    weather_path[size-1]=0;
+    ++city;
+  }
+  err = nvs_set_str(handle,"city",city ? city : "");
+  if(err==ESP_OK) err = nvs_set_blob(handle, NVS_ID_WEATHER_PATH, weather_path, size);
+  if(err==ESP_OK) err = nvs_commit(handle);
   if (err != ESP_OK) {
+    nvs_close(handle);
     return err;
   }
-  // FIXME: Free the old string? Malloc for the new one?
   weather_path_str = weather_path;
 
   nvs_close(handle);
@@ -193,12 +203,21 @@ esp_err_t bitclock_nvs_set_app_selection(
   }
 
   err = nvs_set_u8(handle, NVS_ID_APP_SELECTION, new_app_selection);
+  if (err == ESP_OK) err = nvs_commit(handle);
+  nvs_close(handle);
   if (err != ESP_OK) {
     return err;
   }
   app_selection = new_app_selection;
 
-  nvs_close(handle);
-
   return ESP_OK;
+}
+
+void pulse_city(char *dest, size_t len) {
+  nvs_handle_t handle;
+  dest[0]=0;
+  if(nvs_open(NVS_NAMESPACE,NVS_READONLY,&handle)==ESP_OK){
+    if(nvs_get_str(handle,"city",dest,&len)!=ESP_OK)dest[0]=0;
+    nvs_close(handle);
+  }
 }
