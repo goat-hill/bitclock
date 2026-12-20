@@ -15,6 +15,10 @@ Source code for ESP32 using the ESP-IDF development framework.
 
 See [bitclock-fw/](bitclock-fw/)
 
+## Bit Studio
+
+[Build Bit Studio](bit-studio/) to design and stream monochrome faces or set a rotation on a rev2 clock. The existing configurator remains available.
+
 ## Website
 
 Next.js web app for [homepage](https://bitclock.io) and [device configurator](https://bitclock.io/connect).
