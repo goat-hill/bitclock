@@ -13,3 +13,7 @@ Print the flat sides down on the bed.
 Tested using Prusa Mini+ with PLA and PETG.
 
 Default print settings with 0.2mm Structural mode + input shaping.
+
+## Xenomorph rev2
+
+[Two-piece printable enclosure and editable source](xenomorph-rev2/) for trial fitting on rev2 hardware.
