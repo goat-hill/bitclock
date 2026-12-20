@@ -19,6 +19,11 @@
 #include "tasks/weather.h"
 #include "tasks/wifi.h"
 
+extern void studio_clear_temp(void);
+extern bool studio_control_write(uint16_t,const uint8_t*,unsigned);
+extern void studio_control_status(uint32_t state[5]);
+static uint16_t studio_control_handle;
+static const ble_uuid128_t studio_control_uuid=BLE_UUID128_INIT(0x32,0x52,0x19,0x37,0xbc,0xb2,0x47,0xf1,0xbd,0x71,0xd8,0x4e,0x18,0x01,0x5a,0x1a);
 static const char *TAG = "gatt";
 
 // ee2f3aa0-4ed8-71bd-f147-b2bc37195232
@@ -44,7 +49,7 @@ uint16_t gatt_svr_chr_wifi_val_handle;
 static const ble_uuid128_t gatt_svr_chr_firmware_version_uuid =
     BLE_UUID128_INIT(0x92, 0x35, 0x61, 0x68, 0x69, 0x7c, 0xc5, 0x9c, 0xe0, 0x4f,
                      0x27, 0x75, 0x56, 0xbf, 0x68, 0xd5);
-static const char *gatt_svr_chr_firmware_version_val = "1.1.3";
+static const char *gatt_svr_chr_firmware_version_val = "1.2.5-bitclock";
 uint16_t gatt_svr_chr_firmware_version_val_handle;
 
 // Wifi
@@ -242,6 +247,11 @@ static const struct ble_gatt_svc_def gatt_svr_svcs[] = {
                     .val_handle = &gatt_svr_chr_firmware_version_val_handle,
                 },
                 {
+                    .uuid=&studio_control_uuid.u,.access_cb=gatt_svc_access,.val_handle=&studio_control_handle,
+                    .flags=BLE_GATT_CHR_F_READ|BLE_GATT_CHR_F_READ_ENC|BLE_GATT_CHR_F_READ_AUTHEN|
+                           BLE_GATT_CHR_F_WRITE|BLE_GATT_CHR_F_WRITE_ENC|BLE_GATT_CHR_F_WRITE_AUTHEN,
+                },
+                {
                     0, /* No more characteristics in this service. */
                 }},
     },
@@ -343,7 +353,7 @@ static void enqueue_wifi_creds_update() {
     strncpy(creds.ssid, input, sizeof(creds.ssid));
   }
 
-  ESP_LOGI(TAG, "SSID: %s added", creds.ssid);
+
 
   xQueueSend(wifiCredentialsQueueHandle, &creds,
              0 // Ignore if queue is full
@@ -357,6 +367,18 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
   int rc;
   uint16_t copy_len;
 
+  if(attr_handle==studio_control_handle){
+    if(ctxt->op==BLE_GATT_ACCESS_OP_READ_CHR){
+      uint32_t status[5];studio_control_status(status);
+      return os_mbuf_append(ctxt->om,status,sizeof status)?BLE_ATT_ERR_INSUFFICIENT_RES:0;
+    }
+    if(ctxt->op==BLE_GATT_ACCESS_OP_WRITE_CHR){
+      uint8_t packet[244];rc=gatt_svr_write(ctxt->om,1,sizeof packet,packet,&copy_len);
+      if(rc)return rc;
+      return studio_control_write(conn_handle,packet,copy_len)?0:BLE_ATT_ERR_UNLIKELY;
+    }
+    return BLE_ATT_ERR_UNLIKELY;
+  }
   switch (ctxt->op) {
   case BLE_GATT_ACCESS_OP_READ_CHR:
     if (conn_handle != BLE_HS_CONN_HANDLE_NONE) {
@@ -382,8 +404,12 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
       return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     } else if (attr_handle == gatt_svr_chr_app_selection_val_handle) {
       gatt_svr_chr_app_selection_val = bitclock_nvs_get_app_selection();
-      rc = os_mbuf_append(ctxt->om, &gatt_svr_chr_app_selection_val,
-                          sizeof(gatt_svr_chr_app_selection_val));
+      // First byte stays compatible with pre-Atlas readers. An IZ marker
+      // identifies the authenticated alternate control transport on cached hosts.
+      uint8_t mode_data[23]={gatt_svr_chr_app_selection_val,'I','Z'};
+      uint32_t status[5];studio_control_status(status);
+      memcpy(mode_data+3,status,20);
+      rc=os_mbuf_append(ctxt->om,mode_data,sizeof mode_data);
       return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     } else if (attr_handle == gatt_svr_chr_clock_format_val_handle) {
       gatt_svr_chr_clock_format_val = bitclock_nvs_get_clock_format();
@@ -399,9 +425,11 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
       return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     } else if (attr_handle == gatt_svr_chr_wifi_status_val_handle) {
       static uint8_t wifi_status;
+      extern int pulse_radar_state(void);
       wifi_status = (bitclock_wifi_is_started() ? WIFI_IS_STARTED : 0) |
-                    (bitclock_wifi_has_ip() ? WIFI_HAS_IP : 0);
-      rc = os_mbuf_append(ctxt->om, &wifi_status, sizeof(wifi_status));
+                    (bitclock_wifi_has_ip() ? WIFI_HAS_IP : 0) | (pulse_radar_state() << 2);
+      uint8_t info[]={wifi_status,bitclock_wifi_reason(),bitclock_wifi_stage()};
+      rc=os_mbuf_append(ctxt->om,info,sizeof info);
       return rc == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     } else if (attr_handle == gatt_svr_chr_temperature_val_handle) {
       static float temp_c;
@@ -455,7 +483,8 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
       if (rc == 0) {
         // Bluetooth doesn't add ending \0
         gatt_svr_chr_timezone_val[copy_len] = 0;
-        bitclock_nvs_set_tz(gatt_svr_chr_timezone_val, copy_len + 1);
+        if (bitclock_nvs_set_tz(gatt_svr_chr_timezone_val, copy_len + 1) != ESP_OK)
+          return BLE_ATT_ERR_UNLIKELY;
         setenv("TZ", gatt_svr_chr_timezone_val, 1);
         tzset();
       }
@@ -470,8 +499,10 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
       if (rc == 0) {
         // Bluetooth doesn't add ending \0
         gatt_svr_chr_weather_path_val[copy_len] = 0;
-        bitclock_nvs_set_weather_path(gatt_svr_chr_weather_path_val,
-                                      copy_len + 1);
+        if (bitclock_nvs_set_weather_path(gatt_svr_chr_weather_path_val,
+                                          copy_len + 1) != ESP_OK)
+          return BLE_ATT_ERR_UNLIKELY;
+        latest_weather = (wifi_weather_t){0};
       }
       xEventGroupSetBits(weather_event_group_handle,
                          WEATHER_EVENT_LOCATION_CHANGED);
@@ -489,6 +520,13 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
       }
       return rc;
     } else if (attr_handle == gatt_svr_chr_app_selection_val_handle) {
+      if(OS_MBUF_PKTLEN(ctxt->om)>1){
+        uint8_t packet[246];
+        rc=gatt_svr_write(ctxt->om,3,sizeof packet,packet,&copy_len);
+        if(rc)return rc;
+        if(packet[0]!='I'||packet[1]!='Z')return BLE_ATT_ERR_UNLIKELY;
+        return studio_control_write(conn_handle,packet+2,copy_len-2)?0:BLE_ATT_ERR_UNLIKELY;
+      }
       rc = gatt_svr_write(ctxt->om,                               // data
                           sizeof(gatt_svr_chr_app_selection_val), // min length
                           sizeof(gatt_svr_chr_app_selection_val), // max length
@@ -496,7 +534,8 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
                           &copy_len                               // length dest
       );
       if (rc == 0) {
-        bitclock_nvs_set_app_selection(gatt_svr_chr_app_selection_val);
+        studio_clear_temp();
+        if(bitclock_nvs_set_app_selection(gatt_svr_chr_app_selection_val)!=ESP_OK)return BLE_ATT_ERR_UNLIKELY;
       }
       return rc;
     } else if (attr_handle == gatt_svr_chr_clock_format_val_handle) {
@@ -513,7 +552,7 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
     } else if (attr_handle == gatt_svr_chr_wifi_val_handle) {
       rc = gatt_svr_write(ctxt->om,                      // data
                           1,                             // min length
-                          sizeof(gatt_svr_chr_wifi_val), // max length
+                          sizeof(gatt_svr_chr_wifi_val)-1,      // max length // max length
                           &gatt_svr_chr_wifi_val,        // dest
                           &copy_len                      // length dest
       );
@@ -523,6 +562,7 @@ static int gatt_svc_access(uint16_t conn_handle, uint16_t attr_handle,
           gatt_svr_chr_wifi_val[copy_len] = 0;
         }
         enqueue_wifi_creds_update();
+        memset(gatt_svr_chr_wifi_val,0,sizeof gatt_svr_chr_wifi_val);
         ble_gatts_chr_updated(attr_handle);
       }
       return rc;

@@ -22,9 +22,11 @@ typedef enum {
 
 typedef struct {
   time_t requested_at;
+  int16_t period_f;
   uint16_t temp_min;
   uint16_t temp_max;
   bool temp_celsius;
+  bool current;
   weather_icon_t icon;
 } wifi_weather_t;
 

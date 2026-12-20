@@ -2,6 +2,7 @@
 
 typedef struct {
   float temp_celsius;
+  _Bool celsius;
   uint8_t humidity_pct;
   uint16_t co2_ppm;
   int32_t voc_index;

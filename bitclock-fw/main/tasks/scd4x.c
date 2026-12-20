@@ -1,3 +1,5 @@
+#include <stdbool.h>
+#include "atlas_fresh.h"
 #include "scd4x.h"
 
 #include "driver/i2c_master.h"
@@ -85,7 +87,7 @@ static void scd4x_stop_periodic_measurement() {
 }
 
 esp_err_t scd4x_read() {
-  static esp_err_t ret;
+  esp_err_t ret=ESP_ERR_TIMEOUT;
   if (xSemaphoreTake(i2c_semaphore, pdMS_TO_TICKS(1000))) {
     ret = i2c_master_transmit(device_handle,
                               kReadMeasurement,         // write buffer
@@ -94,6 +96,7 @@ esp_err_t scd4x_read() {
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to transmit to scd4x: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
 
     vTaskDelay(1);
@@ -105,13 +108,14 @@ esp_err_t scd4x_read() {
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to read from sht4x: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
 
     if (sensirion_crc(kReadResponse) == kReadResponse[2]) {
       ppm_available = true;
       ppm = 256 * kReadResponse[0] + kReadResponse[1];
       ESP_LOGD(TAG, "c02 ppm: %u", ppm);
-      ble_notify_co2_update();
+      ble_notify_co2_update(); atlas_record(0);
     } else {
       ret = ESP_ERR_INVALID_CRC;
       ESP_LOGE(TAG, "Invalid CRC");
@@ -119,7 +123,7 @@ esp_err_t scd4x_read() {
 
     xSemaphoreGive(i2c_semaphore);
   } else {
-    ESP_LOGE(TAG, "Failed to grab i2c lock.");
+    ESP_LOGE(TAG, "Failed to grab i2c lock.");return ESP_ERR_TIMEOUT;
   }
 
   return ret;

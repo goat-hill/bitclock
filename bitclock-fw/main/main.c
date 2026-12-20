@@ -46,7 +46,7 @@ void app_main(void) {
     setenv("TZ", tz, 1);
     tzset();
   } else {
-    setenv("TZ", "PST8PDT,M3.2.0,M11.1.0", 1);
+    setenv("TZ", "UTC0", 1);
     tzset();
   }
 

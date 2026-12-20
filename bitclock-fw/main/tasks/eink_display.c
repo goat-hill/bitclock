@@ -1,3 +1,4 @@
+#include "esp_timer.h"
 //
 // Driver for E2271KS0C1 / eScreen_EPD_271_KS_0C
 //
@@ -267,7 +268,7 @@ static void disp_block_while_busy() {
   int isDone = gpio_get_level(PIN_NUM_DISP_BUSY);
   while (!isDone) {
     // TODO: Add timeout, block via ISR + task notification instead of CPU poll
-    vTaskDelay(pdMS_TO_TICKS(500));
+    vTaskDelay(1);
     isDone = gpio_get_level(PIN_NUM_DISP_BUSY);
   }
 }
@@ -410,6 +411,14 @@ static void eink_power_off() {
   disp_block_while_busy();
 }
 
+#include "pulse.inc"
+#include "radar.inc"
+#include "style.inc"
+#include "atlas.inc"
+#include "alerts.inc"
+#include "studio.inc"
+_Atomic unsigned atlas_success[5];
+
 static void lvgl_disp_flush(lv_display_t *disp, const lv_area_t *area,
                             uint8_t *px_map) {
   ESP_LOGD(TAG, "LVGL flush [%ld, %ld]", area->y1, area->y2);
@@ -485,7 +494,7 @@ void eink_task_run(void *pvParameters) {
   lv_theme_t *theme = lv_theme_mono_init(display, false, &sublabel);
   lv_display_set_theme(display, theme);
 
-  uint16_t frame_count = 0;
+  uint32_t frame_count = 0;
   lv_helper_styles_init();
 
   // Short boot logo
@@ -499,12 +508,25 @@ void eink_task_run(void *pvParameters) {
   frame_count++;
   vTaskDelay(pdMS_TO_TICKS(1500));
 
+#ifdef PULSE_SW2
+  gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
+  gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY);
+  xTaskCreate(pulse_key, "pulse_key", 3072, NULL, 1, NULL);
+#endif
+  frame_lock = xSemaphoreCreateMutex();
+  if (frame_lock && xTaskCreate(pulse_task, "pulse", 4608, NULL, 2, NULL) != pdPASS) {
+    ESP_LOGE("pulse", "Unable to start frame task");
+  }
+  radar_init();
+  bool showing_radar = false, showing_style = false;
+  int previous=-1;unsigned last_sync=0;
+  bool showing_frame = false, showing_crab = false;
   aqi_data_t aqi_data = {0};
   view_mode_t view_mode = VIEW_MODE_CLOCK;
   aqi_alert_reason_t next_fake_aqi_alert = AQI_ALERT_TEMP_HIGH;
 
   while (1) {
-    bool fast_update = frame_count % 120 != 0;
+    bool fast_update = true;
 
     time(&lv_helper_view_mode_clock_data.curtime);
 
@@ -519,6 +541,22 @@ void eink_task_run(void *pvParameters) {
     aqi_data.voc_index = sgp4x_current_voc_index();
     aqi_data.nox_index = sgp41_current_nox_index();
 
+    atlas_speed=false;
+    int prior=head_at;
+    sample_room(esp_timer_get_time(),&aqi_data);
+    if(prior!=head_at){
+      air_sample();
+      static int reports=0;
+      if(reports<16){
+        reports++;
+        ESP_LOGW("BitClock","BitClock WiFi stage %u reason %u",(unsigned)bitclock_wifi_stage(),(unsigned)bitclock_wifi_reason());
+        ESP_LOGW("BitClock","BitClock sensors %d %d %d %d %d wifi %d time %d",
+          latest_at(0),latest_at(1),latest_at(2),latest_at(3),latest_at(4),bitclock_wifi_has_ip(),time(NULL)>1704067200);
+      }
+    }
+    lv_helper_view_mode_aqi_data.celsius = celsius_mode;
+    lv_helper_view_mode_aqi_data.humidity_pct =
+        (uint8_t)roundf(fminf(100, fmaxf(0, aqi_data.humidity)));
     lv_helper_view_mode_aqi_data.temp_celsius = aqi_data.temp_celsius;
     lv_helper_view_mode_aqi_data.co2_ppm = aqi_data.co2_ppm;
     lv_helper_view_mode_aqi_data.voc_index = aqi_data.voc_index;
@@ -561,22 +599,88 @@ void eink_task_run(void *pvParameters) {
             : latest_weather.temp_min;
 
     if (lv_helper_view_mode_passkey_data.passkey != PASSKEY_NOT_ACTIVE) {
+      previous=-1;
+      showing_style = showing_radar = showing_frame = showing_crab = false;
       lv_helper_set_view_mode(VIEW_MODE_PASSKEY);
     } else {
       bitclock_nvs_app_selection_val_t app_selection =
           bitclock_nvs_get_app_selection();
-      if (app_selection == BITCLOCK_NVS_APP_SELECTION_VAL_CLOCK) {
+      static bool rotating=false;
+      bool in_list=app_selection==4;
+      if(in_list)app_selection=rotate_face(!rotating);
+      rotating=in_list;
+      if(!in_list&&app_selection==37){
+        unsigned active=temporary_face;
+        if(active)app_selection=active;
+      }else temporary_face=0;
+      if(air_warning||recovery)app_selection=38;
+      if(app_selection<1||app_selection>42)app_selection=1;
+      unsigned serial=sync_serial;
+      bool entering=previous!=app_selection||serial!=last_sync;
+      previous=app_selection;last_sync=serial;
+      if (app_selection >= 8 || app_selection==2 || app_selection==6) {
+        view_mode = VIEW_MODE_STYLE;
+      } else if (app_selection == BITCLOCK_NVS_APP_SELECTION_VAL_FRAME) {
+        view_mode = VIEW_MODE_FRAME;
+      } else if (app_selection == BITCLOCK_NVS_APP_SELECTION_VAL_CRAB) {
+        view_mode = VIEW_MODE_CRAB;
+      } else if (app_selection == BITCLOCK_NVS_APP_SELECTION_VAL_RADAR) {
+        view_mode = VIEW_MODE_RADAR;
+      } else if (app_selection == BITCLOCK_NVS_APP_SELECTION_VAL_AIR) {
+        view_mode = VIEW_MODE_AQI_GRID;
+      } else if (app_selection == BITCLOCK_NVS_APP_SELECTION_VAL_CLOCK) {
         view_mode = VIEW_MODE_CLOCK;
       } else if (app_selection == BITCLOCK_NVS_APP_SELECTION_VAL_WEATHER) {
         view_mode = VIEW_MODE_WEATHER;
       }
       lv_helper_set_view_mode(view_mode);
+      if (showing_style && view_mode != VIEW_MODE_STYLE) lv_obj_invalidate(lv_screen_active());
+      if(app_selection==2||app_selection==6||app_selection>=40){studio_draw(app_selection,entering,esp_timer_get_time());atlas_last=-1;}
+      else if(app_selection==38){air_draw(entering);atlas_last=-1;}
+      else if(app_selection==39){
+       static unsigned shown;
+       atlas_last=-1;
+       if(frame_lock&&xSemaphoreTake(frame_lock,pdMS_TO_TICKS(60))){
+        unsigned pin=phone_pin,ip=phone_ip;
+        if(pin&&phone_valid){
+         if(entering||memcmp(styled,phone_bits,DISP_BYTES)){memcpy(styled,phone_bits,DISP_BYTES);style_dirty=true;}
+        }else if(entering||pin!=shown){
+         memset(styled,0,DISP_BYTES);
+         label_at(10,16,"BitClock / PHONE SHARE");
+         if(pin){
+          label_at(10,65,"http://%u.%u.%u.%u",ip&255,(ip>>8)&255,(ip>>16)&255,ip>>24);
+          label_at(10,97,"CODE  %08u",pin);
+         }else label_at(10,70,"WAITING FOR WI-FI");
+         label_at(10,147,"SW2 TO EXIT");
+         style_dirty=true;
+        }
+        shown=pin;xSemaphoreGive(frame_lock);
+       }
+      }
+      else if(app_selection==37){media_draw(entering);atlas_last=-1;}
+      else if (app_selection>=16 && app_selection<=36) {
+        atlas_draw(app_selection,entering||!showing_style,esp_timer_get_time());
+      } else {
+        if(view_mode==VIEW_MODE_STYLE && app_selection>=8 && app_selection<=15)
+          draw_style(app_selection-8,entering||!showing_style || atlas_last!=-1);
+        atlas_last=-1;
+      }
+      showing_style = view_mode == VIEW_MODE_STYLE;
+      if (view_mode == VIEW_MODE_FRAME) update_frame(!showing_frame);
+      showing_frame = view_mode == VIEW_MODE_FRAME;
+      if (view_mode == VIEW_MODE_RADAR) radar_draw(!showing_radar);
+      showing_radar = view_mode == VIEW_MODE_RADAR;
+      if (view_mode == VIEW_MODE_CRAB) update_crab(!showing_crab, &aqi_data);
+      showing_crab = view_mode == VIEW_MODE_CRAB;
     }
 
     lv_helper_update();
     lv_timer_handler();
+    if(showing_style && (style_dirty || display_sync_needed)) transfer_style();
 
     if (display_sync_needed) {
+      int64_t started = esp_timer_get_time();
+      fast_update=frame_count<(previous==29?600u:300u);
       eink_send_config(fast_update);
       if (fast_update) {
         eink_send_image_data_fast();
@@ -585,12 +689,13 @@ void eink_task_run(void *pvParameters) {
       }
       eink_update();
       eink_power_off();
+      ESP_LOGI("pulse", "Panel update %lld ms", (esp_timer_get_time()-started)/1000LL);
       display_sync_needed = false;
 
-      frame_count++;
+      frame_count=fast_update?frame_count+1:1;
     }
 
-    vTaskDelay(pdMS_TO_TICKS(500));
+    vTaskDelay(atlas_speed?1:pdMS_TO_TICKS(previous==37?40:showing_style?100:500));
   }
 }
 

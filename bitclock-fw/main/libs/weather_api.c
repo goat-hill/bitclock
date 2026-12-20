@@ -1,3 +1,4 @@
+#include <stdio.h>
 #include "weather_api.h"
 
 #include "cJSON.h"
@@ -7,6 +8,9 @@
 #include "libs/http_buffer.h"
 #include "libs/nvs.h"
 #include <sys/param.h>
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
 
 static const char *TAG = "weather_api";
 
@@ -193,42 +197,45 @@ weather_icon_t icon_for_image_url(const char *icon_url, bool day_icon) {
   return WEATHER_ICON_NONE;
 }
 
+struct weather_body {char *data;size_t length,capacity;bool overflow;};
+
 static esp_err_t weather_http_event_handler(esp_http_client_event_t *evt) {
-  static int output_len;
-
-  switch (evt->event_id) {
-  case HTTP_EVENT_ERROR:
-  case HTTP_EVENT_ON_CONNECTED:
-  case HTTP_EVENT_HEADER_SENT:
-  case HTTP_EVENT_ON_HEADER:
-  case HTTP_EVENT_REDIRECT:
-    break;
-  case HTTP_EVENT_ON_DATA:
-    ESP_LOGD(TAG, "HTTP_EVENT_ON_DATA, len=%d", evt->data_len);
-    // Clean the buffer in case of a new request
-    if (output_len == 0 && evt->user_data) {
-      memset(evt->user_data, 0, MAX_HTTP_OUTPUT_BUFFER);
-    }
-
-    // Only handling non-chunked for now
-    if (!esp_http_client_is_chunked_response(evt->client)) {
-      // If user_data buffer is configured, copy the response into the buffer
-      int copy_len = 0;
-      if (evt->user_data) {
-        copy_len = MIN(evt->data_len, (MAX_HTTP_OUTPUT_BUFFER - output_len));
-        if (copy_len) {
-          memcpy(evt->user_data + output_len, evt->data, copy_len);
-        }
-      }
-      output_len += copy_len;
-    }
-    break;
-  case HTTP_EVENT_ON_FINISH:
-  case HTTP_EVENT_DISCONNECTED:
-    output_len = 0;
-    break;
+  struct weather_body *b=evt->user_data;
+  if(evt->event_id==HTTP_EVENT_ON_DATA && b && evt->data_len>0){
+    size_t len=evt->data_len;
+    if(len>b->capacity-b->length){b->overflow=true;return ESP_FAIL;}
+    memcpy(b->data+b->length,evt->data,len);
+    b->length+=len;
+    b->data[b->length]=0;
   }
   return ESP_OK;
+}
+
+static esp_err_t parse_current(const char *buf,wifi_weather_t *weather){
+  cJSON *root=cJSON_Parse(buf);
+  cJSON *cur=cJSON_GetObjectItem(root,"current");
+  cJSON *value=cJSON_GetObjectItem(cur,"temperature_2m");
+  cJSON *code=cJSON_GetObjectItem(cur,"weather_code");
+  cJSON *day=cJSON_GetObjectItem(cur,"is_day");
+  cJSON *stamp=cJSON_GetObjectItem(cur,"time");
+  time_t now=time(NULL);
+  esp_err_t result=ESP_ERR_INVALID_RESPONSE;
+  if(cJSON_IsNumber(value)&&cJSON_IsNumber(code)&&cJSON_IsNumber(day)&&cJSON_IsNumber(stamp)
+     &&value->valuedouble>=-60&&value->valuedouble<=60&&stamp->valuedouble<=now
+     &&stamp->valuedouble>now-2700&&code->valueint>=0&&code->valueint<=99){
+    int k=code->valueint;
+    weather->icon=k>=95?WEATHER_ICON_THUNDERSTORM:
+     (k>=85||(k>=71&&k<80))?WEATHER_ICON_SNOWY:
+     k>=51?WEATHER_ICON_RAINY:k>=45?WEATHER_ICON_FOGGY:k==3?WEATHER_ICON_CLOUD:
+     k>0?(day->valueint?WEATHER_ICON_PARTLY_CLOUDY_DAY:WEATHER_ICON_PARTLY_CLOUDY_NIGHT):
+     (day->valueint?WEATHER_ICON_SUNNY:WEATHER_ICON_CLEAR_NIGHT);
+    weather->period_f=lround(value->valuedouble*1.8+32);
+    weather->requested_at=(time_t)stamp->valuedouble;
+    weather->current=true;
+    result=ESP_OK;
+  }
+  cJSON_Delete(root);
+  return result;
 }
 
 esp_err_t parse_weather_response(char *response_buffer, wifi_weather_t *weather,
@@ -332,6 +339,7 @@ esp_err_t parse_weather_response(char *response_buffer, wifi_weather_t *weather,
   weather->icon = icon_for_image_url(icon->valuestring, isDaytime->valueint);
 
   // Store temperature
+  weather->period_f = temperature->valueint;
   if (isDaytime->valueint) {
     weather->temp_max = temperature->valueint;
   } else {
@@ -361,27 +369,43 @@ esp_err_t parse_weather_response(char *response_buffer, wifi_weather_t *weather,
 
 esp_err_t refresh_daily_weather(wifi_weather_t *weather, const char *path,
                                 struct tm *timeinfo) {
-  // TODO: Add ?units=si for SI units?
+  // Studio stores signed hundredths of a degree. Preserve existing NWS paths.
+  bool coordinates = strncmp(path, "geo:", 4) == 0;
+  char query[144];
+  if (coordinates) {
+    int lat, lon;
+    char extra;
+    if (sscanf(path, "geo:%6d,%6d%c", &lat, &lon, &extra) != 2 ||
+        lat < -9000 || lat > 9000 || lon < -18000 || lon > 18000)
+      return ESP_ERR_INVALID_ARG;
+    snprintf(query, sizeof query,
+             "latitude=%.2f&longitude=%.2f&current=temperature_2m,weather_code,is_day&timeformat=unixtime",
+             lat / 100.0, lon / 100.0);
+  }
+  struct weather_body body={.capacity=coordinates ? 1536:MAX_HTTP_OUTPUT_BUFFER};
+  body.data=calloc(1,body.capacity+1);
+  if(!body.data)return ESP_ERR_NO_MEM;
   // https://www.weather.gov/documentation/services-web-api#/default/gridpoint_forecast
   esp_err_t err = ESP_OK;
   esp_http_client_config_t config = {
-      .host = "api.weather.gov",
+      .host = coordinates ? "api.open-meteo.com":"api.weather.gov",
       .transport_type = HTTP_TRANSPORT_OVER_SSL,
-      .path = path,
+      .path = coordinates ? "/v1/forecast":path,
+      .query = coordinates ? query : NULL,
       .crt_bundle_attach = esp_crt_bundle_attach,
-      .user_data = http_response_buffer,
+      .user_data = &body,
       .event_handler = weather_http_event_handler,
       .timeout_ms = 10000,
   };
   esp_http_client_handle_t client = esp_http_client_init(&config);
   if (client == NULL) {
     ESP_LOGE(TAG, "Failed to initialize HTTP client");
-    return ESP_ERR_NO_MEM;
+    free(body.data);return ESP_ERR_NO_MEM;
   }
 
   esp_http_client_set_header(client, "User-agent",
                              "(bitclock.io, weather@bitclock.io)");
-  esp_http_client_set_header(client, "Accept", "application/geo+json");
+  esp_http_client_set_header(client, "Accept", coordinates ? "application/json":"application/geo+json");
 
   err = esp_http_client_perform(client);
   if (err != ESP_OK) {
@@ -399,13 +423,16 @@ esp_err_t refresh_daily_weather(wifi_weather_t *weather, const char *path,
     goto http_cleanup;
   }
 
-  err = parse_weather_response(http_response_buffer, weather, timeinfo);
+  esp_http_client_cleanup(client);client=NULL;
+  if(body.overflow||!body.length){err=ESP_ERR_INVALID_RESPONSE;goto http_cleanup;}
+  err = coordinates ? parse_current(body.data,weather):parse_weather_response(body.data,weather,timeinfo);
   if (err != ESP_OK) {
     ESP_LOGE(TAG, "Failed to parse weather response: %s", esp_err_to_name(err));
     goto http_cleanup;
   }
 
 http_cleanup:
-  esp_http_client_cleanup(client);
+  if(client)esp_http_client_cleanup(client);
+  free(body.data);
   return err;
 }

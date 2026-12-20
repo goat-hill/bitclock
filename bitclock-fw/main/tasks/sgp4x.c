@@ -1,3 +1,5 @@
+#include <stdbool.h>
+#include "atlas_fresh.h"
 #include "sgp4x.h"
 
 #include "driver/i2c_master.h"
@@ -62,6 +64,7 @@ esp_err_t sgp41_execute_conditioning() {
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to transmit to sgp4x: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
     // FIXME: Check for ACK
 
@@ -74,6 +77,7 @@ esp_err_t sgp41_execute_conditioning() {
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to read raw signal: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
 
     if (sensirion_crc(sgp4xResponse) == sgp4xResponse[2]) {
@@ -86,7 +90,7 @@ esp_err_t sgp41_execute_conditioning() {
 
     xSemaphoreGive(i2c_semaphore);
   } else {
-    ESP_LOGE(TAG, "Failed to grab i2c lock.");
+    ESP_LOGE(TAG, "Failed to grab i2c lock.");return ESP_ERR_TIMEOUT;
   }
 
   return ret;
@@ -103,7 +107,7 @@ esp_err_t sgp4x_measure_raw_signals(uint16_t compensation_rh,
       0x00, // t
       0x00, // t crc
   };
-  static esp_err_t ret;
+  esp_err_t ret=ESP_ERR_TIMEOUT;
 
   measure_raw_signal_cmd[2] = compensation_rh / 256;
   measure_raw_signal_cmd[3] = compensation_rh % 256;
@@ -120,6 +124,7 @@ esp_err_t sgp4x_measure_raw_signals(uint16_t compensation_rh,
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to transmit to sgp4x: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
     // FIXME: Check for ACK
 
@@ -133,6 +138,7 @@ esp_err_t sgp4x_measure_raw_signals(uint16_t compensation_rh,
     );
     if (ret != ESP_OK) {
       ESP_LOGE(TAG, "Failed to read raw signal: %d", ret);
+      xSemaphoreGive(i2c_semaphore);return ret;
     }
     if (sensirion_crc(sgp4xResponse) == sgp4xResponse[2]) {
       voc_available = true;
@@ -151,7 +157,7 @@ esp_err_t sgp4x_measure_raw_signals(uint16_t compensation_rh,
 
     xSemaphoreGive(i2c_semaphore);
   } else {
-    ESP_LOGE(TAG, "Failed to grab i2c lock.");
+    ESP_LOGE(TAG, "Failed to grab i2c lock.");return ESP_ERR_TIMEOUT;
   }
 
   return ret;
@@ -208,13 +214,13 @@ void sgp4x_task_run(void *pvParameters) {
         GasIndexAlgorithm_process(&voc_params, sraw_voc, &voc_index_value);
         ESP_LOGD(TAG, "VOC Raw: %" PRIu16 "\tVOC Index: %" PRId32, sraw_voc,
                  voc_index_value);
-        ble_notify_voc_index_update();
+        ble_notify_voc_index_update(); atlas_record(3);
       }
       if (nox_available) {
         GasIndexAlgorithm_process(&nox_params, sraw_nox, &nox_index_value);
         ESP_LOGD(TAG, "NOx Raw: %" PRIu16 "\tNOx Index: %" PRId32, sraw_nox,
                  nox_index_value);
-        ble_notify_nox_index_update();
+        ble_notify_nox_index_update(); atlas_record(4);
       }
     }
   }
